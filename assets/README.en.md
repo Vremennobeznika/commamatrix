@@ -22,8 +22,8 @@
 ## Are you a Windows user?
 
 Run the minimalist AI agent shipped with CommaMatrix right now using the
-instructions below. It is **completely** free and **completely** private: only
-your internet provider stands between you and the AI.
+instructions below. The framework itself is free. Request costs and data handling depend on
+the LLM provider you choose.
 
 
 ### Method 1. Download the file
@@ -40,8 +40,8 @@ Download [`install.ps1`](https://github.com/matrixd0t/commamatrix/releases/lates
 irm https://github.com/matrixd0t/commamatrix/releases/latest/download/install.ps1 | iex
 ```
 
-4. Choose English language, Basic installation mode, and
-   follow the instructions. The application will appear in the system tray,
+4. Choose English and Advanced installation mode to configure your provider
+   and API key, then follow the instructions. The application will appear in the system tray,
    from where you can open the chat window in your browser or shut the program down.
    A quick-launch shortcut will appear on your desktop.
 
@@ -130,7 +130,7 @@ models. **Less than 200k tokens** with all built-in features.
 
 ## Technical details
 
-CommaMatrix targets **Python 3.13+**. [`uv`](https://docs.astral.sh/uv/) is the
+CommaMatrix targets **Python 3.13**. [`uv`](https://docs.astral.sh/uv/) is the
 recommended installation and environment manager.
 
 ```bash
