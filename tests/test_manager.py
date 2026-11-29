@@ -227,3 +227,17 @@ class TestServiceInstanceManager:
             await mgr.stop()
         finally:
             del sys.modules["sim_reg_mod"]
+
+
+def test_remove_service_releases_all_aliases():
+    registry = ServiceInstanceRegistry()
+    service = object()
+    for key in (str, int, "first", "second"):
+        registry[key] = service
+    other = object()
+    registry["other"] = other
+
+    registry.remove_by_instance(service)
+
+    assert registry.values() == {other}
+    assert registry.get_by_id("other") is other

@@ -358,9 +358,11 @@ class Agent:
         """Stop scheduled/listener services, then cancel active runs."""
         self.logger.info("Stopping agent")
         try:
-            await self.lifecycle.stop()
-            await self.runner.stop()
-            self._started = False
+            try:
+                await self.lifecycle.stop()
+            finally:
+                await self.runner.stop()
+                self._started = False
             self.logger.info("Agent stopped")
         finally:
             close_agent_logging(self)

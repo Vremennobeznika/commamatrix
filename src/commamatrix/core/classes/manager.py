@@ -449,11 +449,9 @@ class ServiceInstanceRegistry:
         for key, value in list(self._by_class.items()):
             if value is instance:
                 del self._by_class[key]
-                break
         for key, value in list(self._by_id.items()):
             if value is instance:
                 del self._by_id[key]
-                break
 
     def values(self) -> set[object]:
         return set(self._by_class.values()) | set(self._by_id.values())

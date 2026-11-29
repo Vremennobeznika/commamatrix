@@ -229,15 +229,19 @@ class AgentLifecycle:
 
     async def stop(self) -> None:
         self.logger.info("Lifecycle shutdown components=%d", len(self._children))
+        first_error: Exception | None = None
         for child in reversed(self._children):
             try:
                 await await_if_needed(child.stop())
                 child.logger.info("Lifecycle component stopped key=%s", self._child_specs[id(child)].key)
-            except Exception:
+            except Exception as exc:
                 child.logger.exception("Lifecycle component failed to stop key=%s", self._child_specs[id(child)].key)
-                raise
+                if first_error is None:
+                    first_error = exc
         self._registry.clear()
         self._started = False
+        if first_error is not None:
+            raise first_error
         self.logger.info("Lifecycle shutdown completed")
 
     def _add_registration(self, registration: LifecycleRegistration) -> None:

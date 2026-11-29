@@ -622,3 +622,19 @@ class TestAgentValidateResponse:
         resp = LLMResponse(stop_reason=StopReason.END_TURN)
         agent._validate_response(resp, None)
 
+
+
+@pytest.mark.asyncio
+async def test_stop_cancels_runs_when_lifecycle_fails(monkeypatch):
+    agent = Agent("test", config={}, auto_load_main=False, auto_load_plugins=False)
+    task = await agent.runner.submit("pending", asyncio.Event().wait())
+
+    async def fail():
+        raise RuntimeError("shutdown failed")
+
+    monkeypatch.setattr(agent.lifecycle, "stop", fail)
+    agent._started = True
+    with pytest.raises(RuntimeError, match="shutdown failed"):
+        await agent.stop()
+    assert task.cancelled()
+    assert not agent._started

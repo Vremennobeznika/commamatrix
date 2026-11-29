@@ -160,3 +160,29 @@ class TestAgentLifecycleSetScope:
         lifecycle = AgentLifecycle(children=[mgr], registry=agent.services)
         assert lifecycle.get_manager(Manager) is mgr
         assert lifecycle.get_manager(type("Other", (Manager,), {})) is None
+
+
+@pytest.mark.asyncio
+async def test_stop_continues_after_component_failure():
+    stopped = []
+    agent = stub_agent()
+
+    class First(Manager):
+        async def stop(self):
+            stopped.append("first")
+
+    class Second(Manager):
+        async def stop(self):
+            stopped.append("second")
+            raise RuntimeError("shutdown failed")
+
+    lifecycle = AgentLifecycle(registry=agent.services, agent=agent)
+    lifecycle.register(First(agent), key="first")
+    lifecycle.register(Second(agent), key="second", after="first")
+    await lifecycle.start()
+    agent.services["active"] = object()
+    with pytest.raises(RuntimeError, match="shutdown failed"):
+        await lifecycle.stop()
+    assert stopped == ["second", "first"]
+    assert "active" not in agent.services
+    assert not lifecycle._started
