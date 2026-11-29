@@ -12,6 +12,7 @@ from typing import Any
 import aiosqlite
 import httpx2 as httpx
 import pytest
+import pytest_asyncio
 from sse_starlette import EventSourceResponse
 
 from commamatrix.builtin.http_connector.connector import (
@@ -24,42 +25,36 @@ from commamatrix.builtin.http_connector.connector import (
 from commamatrix.components.config import Config
 from commamatrix.components.dialog import DialogItem, DialogItemType, DialogRole
 from commamatrix.components.hook import OnAgentStartCtx, RunCtx
-from commamatrix.components.server import Server
 from tests.conftest import stub_agent
 
 
 class _AuthStorage:
     """Provide the SQL methods required by Authorizer."""
 
-    def __init__(self) -> None:
-        self._db: aiosqlite.Connection | None = None
+    def __init__(self, db: aiosqlite.Connection) -> None:
+        self._db = db
+        self.last_origin_type = None
+        self.last_origin_fields = None
 
     async def execute(self, query: str, params: tuple = ()) -> list[dict[str, Any]]:
-        if self._db is None:
-            self._db = await aiosqlite.connect(":memory:")
-            self._db.row_factory = aiosqlite.Row
-        cursor = await self._db.execute(query, params)
-        rows = await cursor.fetchall()
+        async with self._db.execute(query, params) as cursor:
+            rows = await cursor.fetchall()
         await self._db.commit()
         return [dict(row) for row in rows]
 
     async def get_history(self, *, origin_type=None, origin_fields=None) -> list[DialogItem]:
+        self.last_origin_type = origin_type
+        self.last_origin_fields = origin_fields
         return []
 
 
-class _HistoryStorage(_AuthStorage):
-    """Record history filters and return configured items."""
-
-    def __init__(self, items: list[DialogItem] | None = None) -> None:
-        super().__init__()
-        self.items = items or []
-        self.last_origin_type = None
-        self.last_origin_fields = None
-
-    async def get_history(self, *, origin_type=None, origin_fields=None) -> list[DialogItem]:
-        self.last_origin_type = origin_type
-        self.last_origin_fields = origin_fields
-        return self.items
+@pytest_asyncio.fixture
+async def conn():
+    async with aiosqlite.connect(":memory:") as db:
+        db.row_factory = aiosqlite.Row
+        agent = stub_agent()
+        agent.storage = _AuthStorage(db)
+        yield HttpConnector(agent=agent)
 
 
 async def _auth(conn: HttpConnector, username: str = "test-user") -> tuple[dict[str, str], int]:
@@ -67,31 +62,6 @@ async def _auth(conn: HttpConnector, username: str = "test-user") -> tuple[dict[
     user = await conn.authorizer.register(username, "test-password")
     token = await conn.authorizer.login(username, "test-password")
     return {"Authorization": f"Bearer {token}"}, user.id
-
-
-def _make_connector(agent=None) -> HttpConnector:
-    if agent is None:
-        agent = stub_agent()
-    if not hasattr(agent, "storage"):
-        agent.storage = _AuthStorage()
-    return HttpConnector(agent=agent)
-
-
-def _mock_agent(handle_fn, storage=None) -> object:
-    from commamatrix.components.config import Config
-    from commamatrix.components.server import Server
-
-    class _Agent:
-        config = Config()
-
-        def __init__(self) -> None:
-            self.storage = storage or _AuthStorage()
-            self.http_server = Server(self)
-
-        async def handle(self_inner, payload):
-            return await handle_fn(payload)
-
-    return _Agent()
 
 
 class TestHttpOrigin:
@@ -110,12 +80,12 @@ class TestHttpOrigin:
 
 class TestHttpConnectorParse:
     @pytest.mark.asyncio
-    async def test_ignores_non_http_payload(self):
-        assert await _make_connector().parse({"platform": "cli", "content": "hi"}) is None
+    async def test_ignores_non_http_payload(self, conn):
+        assert await conn.parse({"platform": "cli", "content": "hi"}) is None
 
     @pytest.mark.asyncio
-    async def test_creates_user_origin_and_input_item(self):
-        result = await _make_connector().parse({
+    async def test_creates_user_origin_and_input_item(self, conn):
+        result = await conn.parse({
             "platform": "http",
             "user_id": 7,
             "username": "alice",
@@ -135,18 +105,16 @@ class TestHttpConnectorParse:
 
 class TestHttpConnectorSend:
     @pytest.mark.asyncio
-    async def test_returns_empty_for_non_http_origin(self):
+    async def test_returns_empty_for_non_http_origin(self, conn):
         from tests.conftest import StubOrigin
 
-        conn = _make_connector()
         origin = StubOrigin()
         run = RunCtx(agent=conn.agent, origin=origin, user="test-user")
         item = DialogItem(content="hi", item_type=DialogItemType.OUTPUT, role=DialogRole.ASSISTANT, origin=origin)
         assert await conn.send(run, item) == ""
 
     @pytest.mark.asyncio
-    async def test_returns_unique_user_scoped_external_ids(self):
-        conn = _make_connector()
+    async def test_returns_unique_user_scoped_external_ids(self, conn):
         origin = HttpOrigin(http_user_id=7)
         run = RunCtx(agent=conn.agent, origin=origin, user="test-user")
         item = DialogItem(content="hi", item_type=DialogItemType.OUTPUT, role=DialogRole.ASSISTANT, origin=origin)
@@ -160,16 +128,14 @@ class TestHttpConnectorSend:
 
 class TestHttpConnectorRoutes:
     @pytest.mark.asyncio
-    async def test_health(self):
-        conn = _make_connector()
+    async def test_health(self, conn):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=conn.app), base_url="http://test") as client:
             response = await client.get("/commamatrix/health")
         assert response.status_code == 200
         assert response.json() == {"status": "ok"}
 
     @pytest.mark.asyncio
-    async def test_ui_includes_logo_and_serves_svg_asset(self):
-        conn = _make_connector()
+    async def test_ui_includes_logo_and_serves_svg_asset(self, conn):
         await prepare_http_ui(OnAgentStartCtx(agent=conn.agent))
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=conn.app), base_url="http://test") as client:
             index = await client.get("/commamatrix/")
@@ -183,15 +149,13 @@ class TestHttpConnectorRoutes:
         assert logo.text.startswith("<svg")
 
     @pytest.mark.asyncio
-    async def test_message_requires_authentication(self):
-        conn = _make_connector()
+    async def test_message_requires_authentication(self, conn):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=conn.app), base_url="http://test") as client:
             response = await client.post("/commamatrix/api/messages", json={"content": "hello"})
         assert response.status_code == 401
 
     @pytest.mark.asyncio
-    async def test_status_serializes_red_message_link(self):
-        conn = _make_connector()
+    async def test_status_serializes_red_message_link(self, conn):
         conn.set_status_messages(
             [
                 HttpStatusMessage(
@@ -216,8 +180,7 @@ class TestHttpConnectorRoutes:
         } in response.json()["messages"]
 
     @pytest.mark.asyncio
-    async def test_message_validates_json_and_content(self):
-        conn = _make_connector()
+    async def test_message_validates_json_and_content(self, conn):
         headers, _ = await _auth(conn)
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=conn.app), base_url="http://test") as client:
             invalid_json = await client.post("/commamatrix/api/messages", content="not json", headers={**headers, "content-type": "application/json"})
@@ -228,14 +191,14 @@ class TestHttpConnectorRoutes:
         assert "text" in missing_content.json()["error"].lower()
 
     @pytest.mark.asyncio
-    async def test_message_passes_authenticated_user(self):
+    async def test_message_passes_authenticated_user(self, conn):
         received = {}
 
         async def handle(payload):
             received.update(payload)
             return []
 
-        conn = _make_connector(_mock_agent(handle))
+        conn.agent.handle = handle
         headers, user_id = await _auth(conn)
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=conn.app), base_url="http://test") as client:
             response = await client.post("/commamatrix/api/messages", json={"content": "hello"}, headers=headers)
@@ -247,13 +210,8 @@ class TestHttpConnectorRoutes:
         assert received["previous_item_id"] is None
 
     @pytest.mark.asyncio
-    async def test_history_is_filtered_by_authenticated_user(self):
-        storage = _HistoryStorage()
-
-        async def handle(_payload):
-            return []
-
-        conn = _make_connector(_mock_agent(handle, storage=storage))
+    async def test_history_is_filtered_by_authenticated_user(self, conn):
+        storage = conn.agent.storage
         headers, user_id = await _auth(conn)
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=conn.app), base_url="http://test") as client:
             response = await client.get("/commamatrix/api/history", headers=headers)
@@ -264,8 +222,7 @@ class TestHttpConnectorRoutes:
         assert storage.last_origin_fields == {"http_user_id": user_id}
 
     @pytest.mark.asyncio
-    async def test_background_error_is_published_to_user_events(self):
-        conn = _make_connector()
+    async def test_background_error_is_published_to_user_events(self, conn):
         session = conn._open_session(7)
 
         await conn._publish(7, {"type": "error", "error": "LLM failed"})
@@ -297,8 +254,7 @@ class TestHttpConnectorSse:
         ]
 
     @pytest.mark.asyncio
-    async def test_generator_closes_session_when_client_disconnects(self):
-        conn = _make_connector()
+    async def test_generator_closes_session_when_client_disconnects(self, conn):
         session = conn._open_session(7)
         generator = _sse_generator(session.queue, lambda: conn._close_session(session))
 
@@ -309,8 +265,7 @@ class TestHttpConnectorSse:
         assert session.session_id not in conn._sessions
 
     @pytest.mark.asyncio
-    async def test_generator_closes_session_after_terminal_sentinel(self):
-        conn = _make_connector()
+    async def test_generator_closes_session_after_terminal_sentinel(self, conn):
         session = conn._open_session(7)
         await session.queue.put(None)
 
@@ -323,8 +278,7 @@ class TestHttpConnectorSse:
         assert session.closed
 
     @pytest.mark.asyncio
-    async def test_events_response_configures_heartbeat_and_proxy_headers(self):
-        conn = _make_connector()
+    async def test_events_response_configures_heartbeat_and_proxy_headers(self, conn):
         request = SimpleNamespace(state=SimpleNamespace(user=SimpleNamespace(id=7)))
 
         response = await conn._handle_events(request)
@@ -340,8 +294,7 @@ class TestHttpConnectorSse:
         conn._close_session(next(iter(conn._sessions.values())))
 
     @pytest.mark.asyncio
-    async def test_publish_applies_backpressure_without_dropping_events(self):
-        conn = _make_connector()
+    async def test_publish_applies_backpressure_without_dropping_events(self, conn):
         session = conn._open_session(7)
         session.queue = asyncio.Queue(maxsize=1)
         first = {"type": "first"}
@@ -364,16 +317,14 @@ class TestHttpConnectorSse:
 
 class TestHttpConnectorLifecycle:
     @pytest.mark.asyncio
-    async def test_start_and_stop(self):
-        conn = _make_connector()
+    async def test_start_and_stop(self, conn):
         await conn.start()
         assert conn.authorizer._initialized is True
         await conn.stop()
         assert conn._sessions == {}
 
     @pytest.mark.asyncio
-    async def test_stop_closes_sessions(self):
-        conn = _make_connector()
+    async def test_stop_closes_sessions(self, conn):
         session = conn._open_session(7)
         await conn.stop()
         assert session.closed
@@ -383,18 +334,8 @@ class TestHttpConnectorLifecycle:
 
 class TestHttpServerRoutes:
     @pytest.mark.asyncio
-    async def test_routes_are_namespaced_under_commamatrix(self):
-        class RouteAgent:
-            def __init__(self) -> None:
-                self.config = Config()
-                self.storage = _AuthStorage()
-                self.http_server = Server(self)
-
-            async def handle(self, payload):
-                return []
-
-        agent = RouteAgent()
-        HttpConnector(agent)
+    async def test_routes_are_namespaced_under_commamatrix(self, conn):
+        agent = conn.agent
         await prepare_http_ui(OnAgentStartCtx(agent=agent))
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=agent.http_server.app), base_url="http://test") as client:
             health = await client.get("/commamatrix/health")

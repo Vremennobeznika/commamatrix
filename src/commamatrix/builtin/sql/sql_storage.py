@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from abc import abstractmethod
 from types import UnionType
@@ -81,6 +82,7 @@ def _format_schema_column(name: str, _type: str, *, null: bool, primary_key: boo
 class SqlStorage(Storage):
     def __init__(self, agent: Agent) -> None:
         super().__init__(agent)
+        self._db_lock = asyncio.Lock()
         self._db: Any = None
         self._known_columns: set[str] = set()
 
@@ -128,12 +130,17 @@ class SqlStorage(Storage):
         return f"{self._quote_ident(name)} {sql_type}{null_str}"
 
     async def _get_db(self) -> Any:
-        if self._db is None:
-            self.logger.info("Storage connecting backend=%s", type(self).__name__)
-            self._db = await self._connect()
-            await self._init_db()
-            self.logger.info("Storage connected backend=%s", type(self).__name__)
-        return self._db
+        async with self._db_lock:
+            if self._db is None:
+                self.logger.info("Storage connecting backend=%s", type(self).__name__)
+                self._db = await self._connect()
+                try:
+                    await self._init_db()
+                except BaseException:
+                    await self._close()
+                    raise
+                self.logger.info("Storage connected backend=%s", type(self).__name__)
+            return self._db
 
     async def _init_db(self) -> None:
         db = self._db
@@ -483,9 +490,10 @@ class SqlStorage(Storage):
         self.logger.info("Storage started backend=%s", type(self).__name__)
 
     async def close(self) -> None:
-        await self._close()
+        async with self._db_lock:
+            await self._close()
 
     async def stop(self) -> None:
-        await self._close()
+        await self.close()
         self.logger.info("Storage stopped backend=%s", type(self).__name__)
 

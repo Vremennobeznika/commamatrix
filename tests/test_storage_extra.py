@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import tempfile
 from pathlib import Path
 
@@ -12,6 +13,54 @@ import pytest
 from commamatrix.components.config import Config
 from commamatrix.components.dialog import DialogItem, DialogItemType, DialogRole
 from tests.conftest import make_dialog_item, stub_agent, stub_origin
+
+
+class TestSqliteInitialization:
+    @pytest.mark.asyncio
+    async def test_concurrent_first_queries_share_connection(self, tmp_path, monkeypatch):
+        from commamatrix.builtin.sql.sqlite_storage import SqliteStorage, sqlite_path
+
+        agent = stub_agent()
+        agent.config = Config(overrides={sqlite_path: str(tmp_path / "race.db")})
+        storage = SqliteStorage(agent)
+        connections = []
+        connect = storage._connect
+
+        async def track_connect():
+            db = await connect()
+            connections.append(db)
+            return db
+
+        monkeypatch.setattr(storage, "_connect", track_connect)
+        try:
+            results = await asyncio.gather(*(storage.execute("SELECT 1 AS n") for _ in range(4)))
+            assert [rows[0]["n"] for rows in results] == [1] * 4
+            assert len(connections) == 1
+        finally:
+            await storage.stop()
+            for db in connections:
+                await db.close()
+
+    @pytest.mark.asyncio
+    async def test_failed_initialization_can_retry(self, tmp_path, monkeypatch):
+        from commamatrix.builtin.sql.sqlite_storage import SqliteStorage, sqlite_path
+
+        agent = stub_agent()
+        agent.config = Config(overrides={sqlite_path: str(tmp_path / "retry.db")})
+        storage = SqliteStorage(agent)
+
+        async def fail():
+            raise RuntimeError("schema initialization failed")
+
+        try:
+            with monkeypatch.context() as patch:
+                patch.setattr(storage, "_init_db", fail)
+                with pytest.raises(RuntimeError, match="schema initialization failed"):
+                    await storage.start()
+            rows = await storage.execute("SELECT COUNT(*) AS n FROM commamatrix_dialog")
+            assert rows[0]["n"] == 0
+        finally:
+            await storage.stop()
 
 
 class TestSqliteMigrateColumns:
