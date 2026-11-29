@@ -105,9 +105,11 @@ def resolve_order(
                     edges.add((j, i))
 
     successors: list[list[int]] = [[] for _ in range(n)]
+    predecessors: list[list[int]] = [[] for _ in range(n)]
     indegree: list[int] = [0] * n
-    for src, dst in edges:
+    for src, dst in sorted(edges):
         successors[src].append(dst)
+        predecessors[dst].append(src)
         indegree[dst] += 1
 
     heap: list[tuple[int, int, int]] = []
@@ -129,32 +131,18 @@ def resolve_order(
     if processed == n:
         return result
 
-    remaining = [i for i in range(n) if indegree[i] > 0]
-    start = remaining[0]
+    # Every remaining node has a remaining predecessor, even if it is
+    # only blocked by a cycle rather than part of one.
+    node = next(i for i in range(n) if indegree[i] > 0)
     visited: dict[int, int] = {}
     path: list[int] = []
-    node = start
-    while True:
-        if node in visited:
-            cycle_start = visited[node]
-            cycle_indices = path[cycle_start:]
-            cycle_names = []
-            for idx in cycle_indices:
-                als = item_aliases[idx]
-                cycle_names.append(next(iter(als)) if als else f"<{idx}>")
-            cycle_names.append(cycle_names[0])
-            raise CyclicConstraintError(cycle_names)
+    while node not in visited:
         visited[node] = len(path)
         path.append(node)
-        next_node = None
-        for succ in successors[node]:
-            if indegree[succ] > 0:
-                next_node = succ
-                break
-        if next_node is None:
-            break
-        node = next_node
+        node = next(pred for pred in predecessors[node] if indegree[pred] > 0)
 
-    cycle_names = [next(iter(item_aliases[i]), f"<{i}>") for i in path]
-    cycle_names.append(cycle_names[0])
+    cycle_indices = reversed(path[visited[node]:] + [node])
+    cycle_names = [
+        min(item_aliases[i], default=f"<{i}>") for i in cycle_indices
+    ]
     raise CyclicConstraintError(cycle_names)

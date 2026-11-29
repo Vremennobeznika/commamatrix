@@ -301,3 +301,19 @@ class TestResolveOrderCycles:
             )
         assert "x" in exc_info.value.cycle
         assert "y" in exc_info.value.cycle
+
+    def test_downstream_item_is_not_part_of_cycle(self):
+        items = [
+            Item("blocked"),
+            Item("a", _before=("b",)),
+            Item("b", _before=("a", "blocked")),
+        ]
+        with pytest.raises(CyclicConstraintError) as exc_info:
+            resolve_order(
+                items,
+                aliases=lambda i: i.aliases,
+                priority=lambda i: i.priority,
+                before=lambda i: i._before,
+                after=lambda i: i._after,
+            )
+        assert exc_info.value.cycle in (["a", "b", "a"], ["b", "a", "b"])
