@@ -111,3 +111,8 @@ class TestResolveProtocol:
         ctx = BeforeLlmCallCtx(run=run, dialog=[], tools=[])
         assert adapter._resolve_protocol(ctx) == ApiProtocol.ANTHROPIC_MESSAGES
 
+
+
+def test_log_endpoint_omits_credentials():
+    url = "https://user:example@[::1]:8443/v1/models?token=example"
+    assert LLMHTTPAdapter._safe_endpoint(url) == "[::1]:8443/v1/models"

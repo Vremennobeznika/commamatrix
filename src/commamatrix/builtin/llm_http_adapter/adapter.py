@@ -155,7 +155,8 @@ class LLMHTTPAdapter(LLMAdapter):
     @staticmethod
     def _safe_endpoint(url: str) -> str:
         parsed = urlparse(url)
-        return f"{parsed.netloc}{parsed.path}" or "<unknown>"
+        authority = parsed.netloc.rpartition("@")[2]
+        return f"{authority}{parsed.path}" or "<unknown>"
 
     @staticmethod
     def _resolve_model(ctx: BeforeLlmCallCtx) -> LLM:
