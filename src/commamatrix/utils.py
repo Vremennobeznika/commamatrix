@@ -235,10 +235,10 @@ def _row_value(row: object, field_name: str) -> object:
 
 
 def to_jsonable(obj: Any) -> Any:
+    if isinstance(obj, Enum):
+        return to_jsonable(obj.value)
     if obj is None or isinstance(obj, (str, int, float, bool)):
         return obj
-    if isinstance(obj, Enum):
-        return obj.value
     if isinstance(obj, dict):
         return {str(key): to_jsonable(value) for key, value in obj.items()}
     if isinstance(obj, (list, tuple, set)):

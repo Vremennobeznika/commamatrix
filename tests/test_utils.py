@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
+from enum import Enum, IntEnum, StrEnum
 
 import pytest
 
@@ -18,15 +18,15 @@ class TestAwaitIfNeeded:
         async def coro():
             return 42
 
-        await await_if_needed(coro())
+        assert await await_if_needed(coro()) == 42
 
     @pytest.mark.asyncio
     async def test_await_none(self):
-        await await_if_needed(None)
+        assert await await_if_needed(None) is None
 
     @pytest.mark.asyncio
     async def test_await_sync_value(self):
-        await await_if_needed(42)
+        assert await await_if_needed(42) == 42
 
 
 class _E(Enum):
@@ -66,6 +66,22 @@ class TestToJsonable:
 
     def test_enum(self):
         assert to_jsonable(_E.A) == "val_a"
+
+    def test_nested_enum_value(self):
+        class Nested(Enum):
+            A = (_E.A, {"item": _E.A})
+
+        assert to_jsonable(Nested.A) == ["val_a", {"item": "val_a"}]
+
+    def test_enum_primitive_subclasses(self):
+        class Number(IntEnum):
+            A = 1
+
+        class Name(StrEnum):
+            A = "a"
+
+        assert type(to_jsonable(Number.A)) is int
+        assert type(to_jsonable(Name.A)) is str
 
     def test_pydantic_model(self):
         from pydantic import BaseModel
