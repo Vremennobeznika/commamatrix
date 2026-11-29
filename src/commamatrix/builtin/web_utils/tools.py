@@ -54,18 +54,13 @@ async def do_search(query: str, limit: int, sites: list[str] | None, timeout: in
 
     if sites:
         sites_lower = [s.lower() for s in sites]
-        matched = []
-        for r in results:
-            if len(matched) >= limit:
-                break
-            url = (r.get("href") or r.get("url") or "").lower()
-            if any(site in url for site in sites_lower):
-                matched.append(r)
-        while len(matched) < limit:
-            matched.append(results.pop(0))
-        results = matched[:limit]
-    else:
-        results = results[:limit]
+
+        def is_fallback(result: dict[str, str]) -> bool:
+            url = (result.get("href") or result.get("url") or "").lower()
+            return not any(site in url for site in sites_lower)
+
+        results = sorted(results, key=is_fallback)
+    results = results[:limit]
 
     blocks: list[str] = []
     for r in results:
