@@ -94,6 +94,24 @@ def test_basic_selection_uses_saved_provider_and_token(tmp_path, monkeypatch):
     )
 
 
+def test_update_env_preserves_plugin_settings(tmp_path):
+    path = tmp_path / ".commamatrix" / ".env"
+    path.parent.mkdir()
+    extra = '# plugin settings\nPLUGIN="first line\nsecond line"\n'
+    path.write_text(extra + 'OPENAI_API_KEY="old"', encoding="utf-8")
+    selection = Selection(workspace=tmp_path, api_base="https://provider.example/v1",
+                          api_env="LLM_API_BASE", token_env="OPENAI_API_KEY",
+                          protocol="chat_completions", model="model", host="localhost",
+                          port=8338, token="new", preserve_data=True)
+
+    bootstrap._write_env(selection)
+
+    result = path.read_text(encoding="utf-8")
+    assert result.startswith(extra)
+    assert 'OPENAI_API_KEY="old"' not in result
+    assert bootstrap._read_env_values(path)["OPENAI_API_KEY"] == "new"
+    assert bootstrap._read_env_values(path)["LLM_API_BASE"] == selection.api_base
+
 def test_write_env_does_not_rewrite_saved_configuration(tmp_path):
     data_dir = tmp_path / ".commamatrix"
     data_dir.mkdir()
@@ -116,3 +134,9 @@ def test_write_env_does_not_rewrite_saved_configuration(tmp_path):
     bootstrap._write_env(selection)
 
     assert env_path.read_text(encoding="utf-8") == original
+
+
+def test_read_saved_configuration_with_windows_utf8_bom(tmp_path):
+    path = tmp_path / ".env"
+    path.write_text('LLM_API_BASE="https://provider.example/v1"\n', encoding="utf-8-sig")
+    assert bootstrap._read_env_values(path) == {"LLM_API_BASE": "https://provider.example/v1"}

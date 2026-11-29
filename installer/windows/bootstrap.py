@@ -10,6 +10,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
+from dotenv.main import rewrite
+from dotenv.parser import parse_stream
+
 DEFAULT_WORKSPACE = Path.home() / "commamatrix"
 PROTOCOLS = (
     ("chat_completions", "Chat Completions"),
@@ -169,7 +172,7 @@ def _read_env_values(path: Path) -> dict[str, str]:
     if not path.is_file():
         return {}
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
     except OSError as exc:
         raise InstallerError(f"Could not read saved configuration: {exc}") from exc
 
@@ -545,11 +548,17 @@ def _write_env(selection: Selection) -> None:
         if existing.get(selection.api_env) == selection.api_base and existing.get(selection.token_env) == selection.token:
             return
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        f"{selection.api_env}={quote(selection.api_base)}\n"
-        f"{selection.token_env}={quote(selection.token)}\n",
-        encoding="utf-8",
-    )
+    with rewrite(path, encoding="utf-8") as (source, destination):
+        if selection.preserve_data:
+            for binding in parse_stream(source):
+                if (binding.key or "").lstrip("\ufeff") in (selection.api_env, selection.token_env):
+                    continue
+                line = binding.original.string
+                destination.write(line)
+                if line and not line.endswith("\n"):
+                    destination.write("\n")
+        destination.write(f"{selection.api_env}={quote(selection.api_base)}\n")
+        destination.write(f"{selection.token_env}={quote(selection.token)}\n")
 
 
 def _generate_entrypoint(template: Path, workspace: Path, selection: Selection, language: str, venv: Path) -> Path:

@@ -268,7 +268,7 @@ def _build_agent(*, initialize: bool) -> Agent:
     os.chdir(WORKSPACE)
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     LOG_DIR.mkdir(parents=True, exist_ok=True)
-    load_dotenv(DATA_DIR / ".env", override=True)
+    load_dotenv(DATA_DIR / ".env", override=True, encoding="utf-8-sig")
 
     config = {
         commamatrix_dir: ".commamatrix",
