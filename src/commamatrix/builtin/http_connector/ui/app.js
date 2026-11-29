@@ -128,7 +128,8 @@ let languageBtn=document.getElementById("language-btn");if(!languageBtn){languag
 
 let inviteToken=new URLSearchParams(location.search).get("token");
 let inviteLink="";
-let authToken=localStorage.getItem("commamatrix_auth_token");
+let authToken=null;
+try{authToken=localStorage.getItem("commamatrix_auth_token")}catch{}
 let currentUser=null;
 let authMode=inviteToken?"register":"login";
 let activeStreamId=null;
@@ -503,7 +504,7 @@ function clearAuth(){
   stopStatusPolling();statusPanelOverride=null;serverStatusMessages=[];fileUploadAllowed=false;uploadFileChoice.disabled=true;renderServerStatusMessages();setStatusPanelVisible(false);serverStatusLight.className="http-server-status-light gray";setHeaderMenuOpen(false);
   eventsTask=null;authToken=null;currentUser=null;historyLoaded=false;activeStreamId=null;serverConnected=null;eventsReady=false;
   setI18nText(sendBtn,"chat.send");sendBtn.classList.remove("cancel");sendBtn.disabled=true;
-  localStorage.removeItem("commamatrix_auth_token");
+  try{localStorage.removeItem("commamatrix_auth_token")}catch{}
   clearPendingAttachments();
   hideTyping();hideCodeActSpinner();messagesEl.replaceChildren();messagesPinnedToBottom=true;updateScrollBottomButton();itemsById=new Map();childrenByParent=new Map();selectedHeadId=null;newRootSelected=false;selectedLeafByNode=new Map();expandedNodes=new Set();deletedRootIds=new Set();showDeletedBranches=false;historyHeads=[];activeStreams={};streamingPreviews={};clearPendingMessage();
   usernameBtn.hidden=true;passwordBtn.hidden=true;inviteBtn.hidden=true;logoutBtn.hidden=true;userLabel.textContent="";setUiStatus("signInRequired");
@@ -1280,7 +1281,7 @@ async function registerOrLogin(event){
     if(authMode==="register"){
       const response=await fetch(serverUrl("/api/register"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:inviteToken,username,password})});const data=await response.json().catch(()=>({}));if(!response.ok){authError.textContent=localizedAuthError(data,"error.registration");return}history.replaceState({},"",location.pathname);inviteToken=null;authMode="login";setAuthMode("login");authUsername.value=username;authPassword.value="";authError.textContent=t("error.accountCreated");return;
     }
-    const response=await fetch(serverUrl("/api/login"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username,password})});const data=await response.json().catch(()=>({}));if(!response.ok){authError.textContent=data.detail||t("error.signIn");return}authToken=data.access_token;localStorage.setItem("commamatrix_auth_token",authToken);await loadCurrentUser();authForm.reset();
+    const response=await fetch(serverUrl("/api/login"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username,password})});const data=await response.json().catch(()=>({}));if(!response.ok){authError.textContent=data.detail||t("error.signIn");return}authToken=data.access_token;try{localStorage.setItem("commamatrix_auth_token",authToken)}catch{}await loadCurrentUser();authForm.reset();
   }catch(error){console.error("[CommaMatrix UI] auth request failed",error);authError.textContent=t("error.network",{message:error.message})}finally{authSubmit.disabled=false}
 }
 
