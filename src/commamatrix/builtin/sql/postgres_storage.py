@@ -103,4 +103,4 @@ class PostgresStorage(SqlStorage):
         return " RETURNING item_id"
 
     async def info(self) -> str:
-        return f'PostgreSQL {self._dsn}'
+        return "PostgreSQL"

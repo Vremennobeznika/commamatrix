@@ -396,3 +396,15 @@ class TestSqliteFindExternalId:
             assert found is None
 
             await storage.stop()
+
+
+@pytest.mark.asyncio
+async def test_postgres_storage_description_omits_connection_secrets():
+    pytest.importorskip("asyncpg")
+    from commamatrix.builtin.sql.postgres_storage import PostgresStorage, postgres_dsn
+
+    agent = stub_agent()
+    agent.config = Config(overrides={
+        postgres_dsn: "postgresql://user:example@localhost/db?password=example",
+    })
+    assert await PostgresStorage(agent).info() == "PostgreSQL"
