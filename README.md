@@ -1,3 +1,7 @@
+> **Форк [matrixd0t/CommaMatrix](https://github.com/matrixd0t/commamatrix).** Изучаемая архитектура модульной сборки ИИ-агентов: адаптеры моделей, инструменты, хуки, хранилища и коннекторы. Это исходный проект matrixd0t; на текущем снимке нет собственных изменений кода форка. Лицензия MIT и авторство upstream сохраняются. Актуальные релизы — в оригинальном репозитории.
+>
+> **English:** This is a fork of matrixd0t/CommaMatrix for evaluation. No fork-specific code changes at this snapshot; original ownership and MIT license are retained.
+
 <h1 align="center"> CommaMatrix</h1>
 <p align="center">
   <img src="https://raw.githubusercontent.com/matrixd0t/commamatrix/master/assets/logo.png" alt="CommaMatrix" width="512">
@@ -28,7 +32,7 @@
 
 1. Нажмите `Win + R`.
 2. Введите `powershell` и нажмите Enter.
-3. Вставьте команду:
+3. Перед запуском ознакомьтесь с содержимым установочного скрипта оригинального релиза и проверьте его источник. Команда из инструкции upstream:
 
 ```powershell
 irm https://github.com/matrixd0t/commamatrix/releases/latest/download/install.ps1 | iex
